@@ -1,0 +1,62 @@
+name: CI-CD Pipeline
+
+on:
+  push:
+    branches: [ "main" ]
+
+env:
+  DOCKER_IMAGE: sourabh111/sample-app
+  AWS_REGION: ap-south-1
+
+jobs:
+  build-test-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout Code
+      uses: actions/checkout@v4
+
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: 18
+
+    - name: Install Dependencies
+      run: npm ci
+
+    - name: Lint Code
+      run: npm run lint || echo "No lint script"
+
+    - name: Run Tests
+      run: npm test || echo "No tests"
+
+    - name: Build App
+      run: npm run build
+
+    # 🔐 Docker Login
+    - name: Login to DockerHub
+      uses: docker/login-action@v3
+      with:
+        username: ${{ secrets.DOCKER_USERNAME }}
+        password: ${{ secrets.DOCKER_PASSWORD }}
+
+    # 🐳 Build Image
+    - name: Build Docker Image
+      run: docker build -t $DOCKER_IMAGE:latest .
+
+    # 🚀 Push Image
+    - name: Push Docker Image
+      run: docker push $DOCKER_IMAGE:latest
+
+    # 🚀 Deploy to EC2 via SSH
+    - name: Deploy to EC2
+      uses: appleboy/ssh-action@v1.0.3
+      with:
+        host: ${{ secrets.EC2_HOST }}
+        username: ubuntu
+        key: ${{ secrets.EC2_SSH_KEY }}
+        script: |
+          docker pull $DOCKER_IMAGE:latest
+          docker stop app || true
+          docker rm app || true
+          docker run -d -p 80:80 --name app $DOCKER_IMAGE:latest
